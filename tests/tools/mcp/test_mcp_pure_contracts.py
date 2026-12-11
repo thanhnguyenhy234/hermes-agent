@@ -249,3 +249,29 @@ def test_http_error_classification_node_abi_and_liveness_contracts(tmp_path) -> 
     assert sj.kind == "server_json"
     with pytest.raises(ValueError, match="unknown liveness kind"):
         parse_liveness({"kind": "unknown_kind"})
+
+def test_paginate_full_list_ignores_sdk_default_cache_hints() -> None:
+    """Do not persist SDK defaults as SEP-2549 hints, but retain explicit hints."""
+    import asyncio
+    from types import SimpleNamespace
+    from tools.mcp.connection import _paginate_full_list
+
+    async def run(result):
+        meta = {}
+        async def list_tools():
+            return result
+        items = await _paginate_full_list(list_tools, "tools", "srv", meta)
+        return items, meta
+
+    omitted = SimpleNamespace(tools=["a"], ttl_ms=0, cache_scope="session",
+                              next_cursor=None, model_fields_set={"tools"})
+    items, meta = asyncio.run(run(omitted))
+    assert items == ["a"]
+    assert meta == {}
+
+    explicit = SimpleNamespace(tools=["b"], ttl_ms=0, cache_scope="private",
+                               next_cursor=None,
+                               model_fields_set={"tools", "ttl_ms", "cache_scope"})
+    items, meta = asyncio.run(run(explicit))
+    assert items == ["b"]
+    assert meta == {"ttl_ms": 0, "cache_scope": "private"}
